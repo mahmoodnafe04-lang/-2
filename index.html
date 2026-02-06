@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>NEON CITY: PRO EDITION</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;900&family=Tajawal:wght@700&display=swap');
+        :root { 
+            --neon-blue: #00f2ff; --neon-purple: #bc13fe; --neon-pink: #ff00ff;
+            --neon-red: #ff004c; --gold: #ffcc00; 
+        }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; touch-action: none; font-family: 'Tajawal', sans-serif; }
+        #game-canvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+        
+        /* واجهة اللعب */
+        #battle-ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 100; pointer-events: none; display: none; }
+        .crosshair { position: absolute; top: 50%; left: 50%; width: 15px; height: 15px; border: 1.5px solid var(--neon-purple); border-radius: 50%; transform: translate(-50%, -50%); z-index: 150; }
+        
+        /* أزرار التحكم - بناءً على صورك */
+        .mobile-ctrl { position: absolute; z-index: 200; pointer-events: auto; }
+        #joystick-base { bottom: 40px; left: 40px; width: 100px; height: 100px; background: rgba(188, 19, 254, 0.1); border: 2px solid var(--neon-purple); border-radius: 50%; display: flex; justify-content: center; align-items: center; }
+        #joystick-stick { width: 40px; height: 40px; background: var(--neon-blue); border-radius: 50%; box-shadow: 0 0 15px var(--neon-blue); }
+        
+        .action-btns { bottom: 30px; right: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .btn { width: 60px; height: 60px; background: rgba(0,0,0,0.8); border: 2px solid var(--neon-purple); border-radius: 12px; color: var(--neon-blue); font-family: 'Orbitron'; font-size: 8px; display: flex; justify-content: center; align-items: center; text-align: center; }
+        .btn-fire { width: 85px; height: 85px; border-color: var(--neon-pink); box-shadow: 0 0 15px var(--neon-pink); font-size: 14px; }
+
+        .stats-container { position: absolute; top: 20px; left: 20px; color: white; font-family: 'Orbitron'; font-size: 14px; background: rgba(0,0,0,0.8); padding: 12px; border: 1px solid var(--neon-purple); border-radius: 10px; }
+        #player-health-bar { position: absolute; top: 25px; left: 50%; transform: translateX(-50%); width: 160px; height: 10px; background: #222; border: 1px solid var(--neon-purple); border-radius: 5px; overflow: hidden; }
+        #player-health-fill { width: 100%; height: 100%; background: var(--neon-purple); }
+
+        /* نظام الشوب المدمج */
+        #shop-ui { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 280px; background: rgba(10,0,20,0.95); border: 2px solid var(--neon-blue); padding: 20px; color: white; display: none; z-index: 400; text-align: center; border-radius: 15px; pointer-events: auto; }
+        .shop-item { background: rgba(188,19,254,0.15); margin: 10px 0; padding: 15px; border: 1px solid var(--neon-purple); border-radius: 10px; cursor: pointer; }
+        .shop-item:active { background: var(--neon-purple); }
+
+        /* شاشات الانتقال */
+        .overlay { position:fixed; z-index:500; width:100%; height:100%; background: #000; display:flex; flex-direction:column; justify-content:center; align-items:center; color: white; }
+        .start-btn { padding: 15px 50px; font-size: 22px; background: var(--neon-purple); color: white; border: none; border-radius: 30px; font-family: 'Orbitron'; box-shadow: 0 0 20px var(--neon-purple); }
+        #damage-flash { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(255,0,0,0); pointer-events:none; z-index:101; }
+    </style>
+</head>
+<body>
+
+    <div id="damage-flash"></div>
+
+    <div id="shop-ui">
+        <h2 style="font-family:'Orbitron'; color:var(--neon-blue)">NEON SHOP</h2>
+        <div class="shop-item" onclick="buyUpgrade('health')">REPAIR ARMOR ($50)</div>
+        <div class="shop-item" onclick="buyUpgrade('damage')">POWER UP ($100)</div>
+        <button onclick="closeShop()" style="margin-top:15px; background:var(--neon-purple); border:none; color:white; padding:10px 20px; border-radius:10px;">NEXT WAVE</button>
+    </div>
+
+    <div id="lobby" class="overlay">
+        <h1 id="lobby-title" style="font-family:'Orbitron'; font-size: 40px; color: var(--neon-purple);">NEON CITY</h1>
+        <p id="lobby-msg" style="margin-bottom:20px;">READY FOR MISSION?</p>
+        <button class="start-btn" onclick="startGame()">INITIALIZE</button>
+    </div>
+
+    <div id="battle-ui">
+        <div class="crosshair"></div>
+        <div class="stats-container">
+            <div style="color:var(--gold)">$ <span id="coin-count">0</span></div>
+            <div style="color:var(--neon-blue)">WAVE: <span id="wave-number">1</span></div>
+            <div id="weapon-ui" style="font-size: 9px; margin-top:5px; color: var(--neon-purple);">RIFLE MODE</div>
+        </div>
+        <div id="player-health-bar"><div id="player-health-fill"></div></div>
+        <div id="joystick-base" class="mobile-ctrl"><div id="joystick-stick"></div></div>
+        <div class="action-btns mobile-ctrl">
+            <div class="btn" id="btn-grenade">GRENADE</div>
+            <div class="btn" id="btn-swap">SWAP</div>
+            <div class="btn" id="btn-sprint">BOOST</div>
+            <div class="btn btn-fire" id="btn-fire">FIRE</div>
+        </div>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+
+    <script type="importmap"> { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } } </script>
+    <script type="module">
+        import * as THREE from 'three';
+
+        let scene, camera, renderer, isGaming = false, inShop = false;
+        let yaw = 0, pitch = 0, playerHealth = 100, coins = 0;
+        let stats = { currentWeapon: 'rifle', dmgMult: 1.0, grenadeReady: true };
+        const enemies = [], buildings = []; 
+        let currentWave = 1, killedInWave = 0, waveTarget = 5;
+        let moveVec = { x: 0, y: 0 }, isSprinting = false, isFiring = false, lastShot = 0;
+        let gunGroup, neonStrip;
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x020205);
+            scene.fog = new THREE.Fog(0x020205, 10, 200);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game-canvas'), antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+
+            scene.add(new THREE.HemisphereLight(0xffffff, 0x444488, 1.5));
+            
+            // تصميم السلاح المتغير
+            gunGroup = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.45), new THREE.MeshStandardMaterial({color: 0x111111}));
+            neonStrip = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.35), new THREE.MeshBasicMaterial({color: 0xbc13fe}));
+            neonStrip.position.set(0.06, 0.05, -0.1);
+            gunGroup.add(body, neonStrip);
+            gunGroup.position.set(0.25, -0.25, -0.5);
+            camera.add(gunGroup); scene.add(camera);
+
+            const grid = new THREE.GridHelper(1000, 100, 0xbc13fe, 0x111111);
+            scene.add(grid);
+
+            // مدينة النيون
+            for(let i=0; i<65; i++) {
+                const h = 20 + Math.random()*60;
+                const b = new THREE.Mesh(new THREE.BoxGeometry(12, h, 12), new THREE.MeshStandardMaterial({color: 0x050505}));
+                b.position.set(Math.random()*400-200, h/2, Math.random()*400-200);
+                scene.add(b);
+                const edges = new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry), new THREE.LineBasicMaterial({color: 0x00f2ff}));
+                edges.position.copy(b.position); scene.add(edges);
+                buildings.push(new THREE.Box3().setFromObject(b));
+            }
+        }
+
+        function spawnZombie() {
+            const group = new THREE.Group();
+            const skin = new THREE.MeshStandardMaterial({color: 0x3d4d3d});
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.3, 0.6), skin);
+            body.position.y = 0.65;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), skin);
+            head.position.y = 1.55;
+            const eye = new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,0.1), new THREE.MeshBasicMaterial({color:0xff0000}));
+            eye.position.set(0.15, 1.6, 0.25);
+            const eye2 = eye.clone(); eye2.position.x = -0.15;
+            group.add(body, head, eye, eye2);
+            
+            const a = Math.random()*Math.PI*2; const d = 50+Math.random()*20;
+            group.position.set(Math.cos(a)*d, 0, Math.sin(a)*d);
+            group.userData = { health: 100, alive: true, speed: 0.05 + currentWave*0.01 };
+            scene.add(group); enemies.push(group);
+        }
+
+        window.startGame = () => {
+            isGaming = true; playerHealth = 100; coins = 0; currentWave = 1; stats.dmgMult = 1.0;
+            camera.position.set(0, 2, 0); yaw = 0; pitch = 0;
+            enemies.forEach(e => scene.remove(e)); enemies.length = 0;
+            document.getElementById('lobby').style.display = 'none';
+            document.getElementById('battle-ui').style.display = 'block';
+            startWave(); animate();
+        };
+
+        function startWave() {
+            killedInWave = 0; waveTarget = 5 + currentWave*2;
+            for(let i=0; i<waveTarget; i++) setTimeout(() => { if(isGaming && !inShop) spawnZombie(); }, i*800);
+            updateUI();
+        }
+
+        function openShop() { inShop = true; document.getElementById('shop-ui').style.display = 'block'; }
+        window.closeShop = () => { inShop = false; document.getElementById('shop-ui').style.display = 'none'; currentWave++; startWave(); }
+        window.buyUpgrade = (t) => {
+            if(t==='health' && coins>=50) { playerHealth=Math.min(100, playerHealth+50); coins-=50; }
+            if(t==='damage' && coins>=100) { stats.dmgMult += 0.5; coins-=100; }
+            updateUI();
+        }
+
+        function shoot() {
+            const now = Date.now();
+            if(now - lastShot < (stats.currentWeapon==='rifle'?130:700)) return;
+            lastShot = now; gunGroup.position.z += 0.1;
+
+            const ray = new THREE.Raycaster();
+            ray.set(camera.position, new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion));
+            const hits = ray.intersectObjects(scene.children, true);
+            
+            if(hits.length > 0) {
+                let t = hits[0].object; while(t.parent && !t.userData.alive) t = t.parent;
+                if(t && t.userData.alive) {
+                    t.userData.health -= (stats.currentWeapon==='rifle'?40:150) * stats.dmgMult;
+                    if(t.userData.health <= 0) {
+                        t.userData.alive = false; scene.remove(t);
+                        coins += 25; killedInWave++;
+                        if(killedInWave >= waveTarget) openShop();
+                    }
+                }
+            }
+            updateUI();
+        }
+
+        function updateUI() {
+            document.getElementById('coin-count').innerText = coins;
+            document.getElementById('wave-number').innerText = currentWave;
+            document.getElementById('player-health-fill').style.width = playerHealth + "%";
+            const isR = stats.currentWeapon === 'rifle';
+            neonStrip.material.color.setHex(isR ? 0xbc13fe : 0x00f2ff);
+            document.getElementById('weapon-ui').innerText = isR ? "RIFLE MODE" : "SHOTGUN MODE";
+            document.getElementById('weapon-ui').style.color = isR ? "var(--neon-purple)" : "var(--neon-blue)";
+        }
+
+        // تحكم الجويستيك والأزرار
+        document.getElementById('joystick-base').addEventListener('touchmove', e => {
+            const t = e.touches[0]; const r = e.target.getBoundingClientRect();
+            const dx = t.clientX - (r.left + r.width/2), dy = t.clientY - (r.top + r.height/2);
+            const d = Math.min(Math.sqrt(dx*dx+dy*dy), 50); const a = Math.atan2(dy, dx);
+            document.getElementById('joystick-stick').style.transform = `translate(${Math.cos(a)*d}px, ${Math.sin(a)*d}px)`;
+            moveVec = { x: Math.cos(a)*(d/50), y: Math.sin(a)*(d/50) };
+        });
+        document.getElementById('joystick-base').addEventListener('touchend', () => { moveVec = {x:0, y:0}; document.getElementById('joystick-stick').style.transform = 'translate(0,0)'; });
+
+        document.getElementById('btn-fire').addEventListener('touchstart', e => { e.preventDefault(); isFiring = true; });
+        document.getElementById('btn-fire').addEventListener('touchend', () => isFiring = false);
+        document.getElementById('btn-swap').addEventListener('touchstart', () => { stats.currentWeapon = stats.currentWeapon==='rifle'?'shotgun':'rifle'; updateUI(); });
+        document.getElementById('btn-sprint').addEventListener('touchstart', () => isSprinting = true);
+        document.getElementById('btn-sprint').addEventListener('touchend', () => isSprinting = false);
+        document.getElementById('btn-grenade').addEventListener('touchstart', () => {
+            if(!stats.grenadeReady) return; stats.grenadeReady=false;
+            enemies.forEach(z => { if(z.userData.alive && z.position.distanceTo(camera.position)<20) { z.userData.health=0; z.userData.alive=false; scene.remove(z); coins+=15; killedInWave++; }});
+            if(killedInWave >= waveTarget) openShop();
+            updateUI(); setTimeout(()=>stats.grenadeReady=true, 8000);
+        });
+
+        let lX, lY;
+        window.addEventListener('touchstart', e => { if(e.touches[0].clientX > window.innerWidth/2) { lX = e.touches[0].clientX; lY = e.touches[0].clientY; }});
+        window.addEventListener('touchmove', e => {
+            const t = Array.from(e.touches).find(v => v.clientX > window.innerWidth/2);
+            if(t && lX !== undefined) {
+                yaw -= (t.clientX - lX) * 0.006; pitch -= (t.clientY - lY) * 0.006;
+                pitch = Math.max(-1.4, Math.min(1.4, pitch)); lX = t.clientX; lY = t.clientY;
+            }
+        });
+
+        function animate() {
+            if(!isGaming || inShop) return;
+            requestAnimationFrame(animate);
+            if(isFiring) shoot();
+            
+            const s = isSprinting ? 0.3 : 0.15;
+            camera.translateX(moveVec.x * s); camera.translateZ(moveVec.y * s);
+            camera.position.y = 2; camera.rotation.set(pitch, yaw, 0, 'YXZ');
+            gunGroup.position.z = THREE.MathUtils.lerp(gunGroup.position.z, -0.5, 0.1);
+
+            enemies.forEach(z => {
+                if(z.userData.alive) {
+                    z.lookAt(camera.position.x, 0, camera.position.z);
+                    z.translateZ(z.userData.speed);
+                    if(z.position.distanceTo(camera.position) < 2.5) {
+                        playerHealth -= 0.6; updateUI();
+                        document.getElementById('damage-flash').style.background = 'rgba(255,0,0,0.3)';
+                        setTimeout(() => document.getElementById('damage-flash').style.background = 'transparent', 50);
+                        if(playerHealth <= 0) {
+                            isGaming = false;
+                            document.getElementById('lobby-title').innerText = "WASTED";
+                            document.getElementById('lobby-title').style.color = "var(--neon-red)";
+                            document.getElementById('lobby-msg').innerText = `You failed at Wave ${currentWave}`;
+                            document.getElementById('lobby').style.display = "flex";
+                            document.getElementById('battle-ui').style.display = "none";
+                        }
+                    }
+                }
+            });
+            renderer.render(scene, camera);
+        }
+        init();
+    </script>
+</body>
+</html>
